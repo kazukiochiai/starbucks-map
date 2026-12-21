@@ -1,0 +1,31 @@
+name: 店舗一覧の更新
+
+on:
+  schedule:
+    - cron: "0 18 * * 0"   # 毎週月曜 3:00 (JST)
+  workflow_dispatch:        # Actions画面から手動実行も可能
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 店舗一覧を取得
+        run: python tools/fetch_stores.py
+      - name: 変更があればコミット
+        run: |
+          if git diff --quiet stores.json; then
+            echo "変更なし"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add stores.json
+            git commit -m "stores.json を自動更新"
+            git push
+          fi

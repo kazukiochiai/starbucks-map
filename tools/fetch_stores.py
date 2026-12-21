@@ -74,9 +74,14 @@ def main():
         print(f"pref_code={code:>2}: {found} 件  (累計 {len(stores)} 店舗)")
 
     result = sorted(stores.values(), key=lambda s: (int(s["id"]) if s["id"].isdigit() else 0))
-    if result:
-        OUT.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
-    print(f"\nAPI上の件数 {expected} / 保存 {len(result)} 店舗 -> {OUT}")
+    print(f"\nAPI上の件数 {expected} / 取得 {len(result)} 店舗")
+
+    # 安全装置: 取得が不完全(API不調など)なときは、既存の stores.json を上書きしない
+    old_n = len(json.loads(OUT.read_text(encoding="utf-8"))) if OUT.exists() else 0
+    if not result or len(result) < expected * 0.98 or (old_n and len(result) < old_n * 0.9):
+        raise SystemExit(f"取得結果が不完全なため保存しません(既存 {old_n} 店舗 / 取得 {len(result)} 店舗 / API上 {expected})")
+    OUT.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+    print(f"保存 {len(result)} 店舗 (既存 {old_n}) -> {OUT}")
 
 
 if __name__ == "__main__":

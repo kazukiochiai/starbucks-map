@@ -73,6 +73,10 @@
   </div>
   <div id="prefs"></div>
 
+  <h2>店舗データ</h2>
+  <div class="row"><button class="btn sub" id="refresh">店舗一覧を最新化</button></div>
+  <div id="rmsg" style="font-size:13px;color:var(--sub);white-space:pre-wrap"></div>
+
   <h2>訪問済みデータ</h2>
   <div class="row">
     <button class="btn sub" id="imp">取り込み(JSON)</button>
@@ -191,12 +195,29 @@ $("exp").onclick = () => {
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "visited-backup.json"; a.click();
 };
 
-// --- 起動 ---
+// --- 店舗データの読み込み/最新化 ---
+const validStores = d => d.filter(s => isFinite(s.lat) && isFinite(s.lng));
+function fitAll() { if (stores.length) map.fitBounds(L.latLngBounds(stores.map(s => [s.lat, s.lng])), { padding:[30,30], maxZoom:8 }); }
 fetch("stores.json").then(r => r.json()).then(d => {
-  stores = d.filter(s => isFinite(s.lat) && isFinite(s.lng));
-  syncUI(); render();
-  if (stores.length) map.fitBounds(L.latLngBounds(stores.map(s => [s.lat, s.lng])), { padding:[30,30], maxZoom:8 });
+  stores = validStores(d);
+  syncUI(); render(); fitAll();
 }).catch(() => $("count").textContent = "stores.json を読み込めません");
+$("refresh").onclick = async () => {
+  const btn = $("refresh"); btn.disabled = true; $("rmsg").textContent = "確認中…";
+  try {
+    const r = await fetch("stores.json", { cache:"reload" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const next = validStores(await r.json());
+    if (next.length < 100) throw new Error("店舗データが不完全です");
+    const oldIds = new Set(stores.map(s => s.id)), newIds = new Set(next.map(s => s.id));
+    const added = next.filter(s => !oldIds.has(s.id)), removed = stores.filter(s => !newIds.has(s.id));
+    stores = next; render();
+    $("rmsg").textContent = `最新化しました: ${stores.length}店\n新規 ${added.length}店 / 閉店等 ${removed.length}店`
+      + (added.length ? "\n新規(先頭10件):\n" + added.slice(0,10).map(s => s.name).join("\n") : "")
+      + "\n※店舗一覧は毎週月曜に自動更新されます。";
+  } catch (err) { $("rmsg").textContent = "最新化に失敗しました: " + err.message; }
+  btn.disabled = false;
+};
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 </script>
 </body>
