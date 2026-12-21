@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>スタバマップ</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="スタバマップ">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#006241">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.min.css">
+<style>
+  :root { --g:#006241; --bg:#fff; --text:#1a1a1a; --sub:#666; --line:#e2e2e2; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#1c1f1d; --text:#eee; --sub:#9aa; --line:#333; }
+  }
+  html, body { margin:0; height:100%; font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif; color:var(--text); }
+  #map { position:absolute; inset:0; }
+  #bar { position:absolute; left:0; right:0; bottom:0; z-index:1000; display:flex; gap:8px; align-items:center;
+    padding:10px 12px calc(10px + env(safe-area-inset-bottom)); background:var(--bg); border-top:1px solid var(--line); }
+  #count { flex:1; font-size:14px; }
+  button, select, input[type=search] { font:inherit; }
+  .btn { border:none; border-radius:10px; padding:10px 14px; background:var(--g); color:#fff; font-size:15px; }
+  .btn.sub { background:transparent; color:var(--g); border:1px solid var(--g); }
+  #sheet { position:absolute; inset:0; z-index:2000; background:var(--bg); display:none; overflow:auto;
+    padding:calc(12px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); }
+  #sheet.open { display:block; }
+  h2 { font-size:16px; margin:20px 0 8px; }
+  .seg { display:flex; border:1px solid var(--g); border-radius:10px; overflow:hidden; }
+  .seg label { flex:1; text-align:center; padding:10px 0; font-size:14px; color:var(--g); }
+  .seg input { display:none; }
+  .seg input:checked + span { display:block; margin:-10px 0; padding:10px 0; background:var(--g); color:#fff; }
+  #q { width:100%; box-sizing:border-box; padding:10px; border:1px solid var(--line); border-radius:10px; background:var(--bg); color:var(--text); }
+  #prefs { display:grid; grid-template-columns:repeat(2, 1fr); gap:2px 8px; }
+  #prefs label { font-size:14px; padding:6px 0; }
+  .row { display:flex; gap:8px; margin-bottom:8px; flex-wrap:wrap; }
+  .dot { display:inline-block; width:12px; height:12px; border-radius:50%; border:2px solid #fff; box-shadow:0 0 3px rgba(0,0,0,.6); }
+  .dot.v { background:#00a862; } .dot.n { background:#e5484d; }
+  .pop b { display:block; margin-bottom:4px; } .pop small { color:#666; display:block; margin-bottom:8px; }
+  .pop button { width:100%; }
+  #msg { font-size:13px; color:var(--sub); margin-top:8px; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="bar">
+  <div id="count">読み込み中…</div>
+  <button class="btn" id="open">絞り込み</button>
+</div>
+
+<div id="sheet">
+  <div class="row"><button class="btn" id="close">地図に戻る</button></div>
+
+  <h2>訪問状況</h2>
+  <div class="seg">
+    <label><input type="radio" name="st" value="all" checked><span>すべて</span></label>
+    <label><input type="radio" name="st" value="visited"><span>訪問済み</span></label>
+    <label><input type="radio" name="st" value="unvisited"><span>未訪問</span></label>
+  </div>
+
+  <h2>店名で検索</h2>
+  <input id="q" type="search" placeholder="例: 渋谷">
+
+  <h2>都道府県</h2>
+  <div class="row">
+    <button class="btn sub" id="allOn">すべて選択</button>
+    <button class="btn sub" id="allOff">すべて解除</button>
+  </div>
+  <div id="prefs"></div>
+
+  <h2>訪問済みデータ</h2>
+  <div class="row">
+    <button class="btn sub" id="imp">取り込み(JSON)</button>
+    <button class="btn sub" id="exp">書き出し</button>
+  </div>
+  <textarea id="paste" rows="3" placeholder="訪問済みデータ(JSON)をここに貼り付け" style="width:100%;box-sizing:border-box;margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text);font:inherit"></textarea>
+  <div class="row" style="margin-top:8px"><button class="btn sub" id="impPaste">貼り付けた内容を取り込む</button></div>
+  <input type="file" id="file" accept=".json,application/json,text/plain" hidden>
+  <div id="msg"></div>
+  <p style="font-size:12px;color:var(--sub)">● 緑=訪問済み ● 赤=未訪問。訪問状況は、この端末のブラウザ内にのみ保存されます。</p>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.min.js"></script>
+<script>
+const PREFS = ["北海道","青森県","岩手県","宮城県","秋田県","山形県","福島県","茨城県","栃木県","群馬県","埼玉県","千葉県","東京都","神奈川県",
+ "新潟県","富山県","石川県","福井県","山梨県","長野県","岐阜県","静岡県","愛知県","三重県","滋賀県","京都府","大阪府","兵庫県","奈良県","和歌山県",
+ "鳥取県","島根県","岡山県","広島県","山口県","徳島県","香川県","愛媛県","高知県","福岡県","佐賀県","長崎県","熊本県","大分県","宮崎県","鹿児島県","沖縄県"];
+const $ = id => document.getElementById(id);
+const store = (k, v) => { try { v === undefined ? null : localStorage.setItem(k, JSON.stringify(v)); } catch(e){} };
+const load = (k, d) => { try { const s = localStorage.getItem(k); return s ? JSON.parse(s) : d; } catch(e){ return d; } };
+
+let stores = [];
+let visited = new Set(load("visited", []));           // 店舗id
+let filter = load("filter", { st:"all", q:"", prefs:PREFS });
+const map = L.map("map", { zoomControl:false }).setView([36.2, 138.2], 5);
+L.control.zoom({ position:"topright" }).addTo(map);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom:19, attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+}).addTo(map);
+const cluster = L.markerClusterGroup({ chunkedLoading:true, maxClusterRadius:50 });
+map.addLayer(cluster);
+
+const icon = v => L.divIcon({ className:"", html:`<span class="dot ${v?"v":"n"}"></span>`, iconSize:[16,16], iconAnchor:[8,8] });
+
+function popup(s) {
+  const el = document.createElement("div"); el.className = "pop";
+  const v = visited.has(s.id);
+  el.innerHTML = `<b></b><small></small><button class="btn"></button>`;
+  el.querySelector("b").textContent = s.name;
+  el.querySelector("small").textContent = s.address || s.pref || "";
+  const b = el.querySelector("button");
+  b.textContent = v ? "未訪問に戻す" : "訪問済みにする";
+  b.onclick = () => { toggle(s.id); map.closePopup(); };
+  return el;
+}
+function toggle(id) {
+  visited.has(id) ? visited.delete(id) : visited.add(id);
+  store("visited", [...visited]);
+  render();
+}
+function pass(s) {
+  const v = visited.has(s.id);
+  if (filter.st === "visited" && !v) return false;
+  if (filter.st === "unvisited" && v) return false;
+  if (!filter.prefs.includes(s.pref)) return false;
+  if (filter.q && !(s.name + (s.address||"")).includes(filter.q)) return false;
+  return true;
+}
+function render() {
+  cluster.clearLayers();
+  const list = stores.filter(pass);
+  cluster.addLayers(list.map(s => {
+    const m = L.marker([s.lat, s.lng], { icon: icon(visited.has(s.id)), title:s.name });
+    m.bindPopup(() => popup(s));
+    return m;
+  }));
+  const vc = stores.filter(s => visited.has(s.id)).length;
+  $("count").textContent = `表示 ${list.length} / 全${stores.length}店(訪問済み ${vc})`;
+  store("filter", filter);
+}
+
+// --- 絞り込みUI ---
+$("prefs").innerHTML = PREFS.map(p => `<label><input type="checkbox" value="${p}"> ${p}</label>`).join("");
+function syncUI() {
+  document.querySelector(`input[name=st][value=${filter.st}]`).checked = true;
+  $("q").value = filter.q;
+  document.querySelectorAll("#prefs input").forEach(c => c.checked = filter.prefs.includes(c.value));
+}
+document.querySelectorAll("input[name=st]").forEach(r => r.onchange = () => { filter.st = r.value; render(); });
+$("q").oninput = e => { filter.q = e.target.value.trim(); render(); };
+$("prefs").onchange = () => { filter.prefs = [...document.querySelectorAll("#prefs input:checked")].map(c => c.value); render(); };
+$("allOn").onclick = () => { filter.prefs = PREFS.slice(); syncUI(); render(); };
+$("allOff").onclick = () => { filter.prefs = []; syncUI(); render(); };
+$("open").onclick = () => $("sheet").classList.add("open");
+$("close").onclick = () => $("sheet").classList.remove("open");
+
+// --- 訪問済みデータの取り込み/書き出し ---
+const norm = s => String(s).replace(/^スターバックス\s*コーヒー\s*/, "").replace(/[\s　]/g, "");
+$("imp").onclick = () => $("file").click();
+function importText(text) {
+  try {
+    const data = JSON.parse(text);
+    // 受け付ける形: {stores:{名前:日付}} / {ids:[...]} / {names:[...]} / ["名前 or id", ...]
+    let keys = Array.isArray(data) ? data
+      : data.ids || data.names || (data.stores ? (Array.isArray(data.stores) ? data.stores : Object.keys(data.stores)) : []);
+    const byId = new Map(stores.map(s => [String(s.id), s]));
+    const byName = new Map(stores.map(s => [norm(s.name), s]));
+    let hit = 0; const miss = [];
+    keys.forEach(k => {
+      const s = byId.get(String(k)) || byName.get(norm(k));
+      if (s) { visited.add(s.id); hit++; } else miss.push(k);
+    });
+    store("visited", [...visited]); render();
+    $("msg").textContent = `取り込み: ${hit}件一致 / ${miss.length}件不一致` + (miss.length ? "\n不一致(先頭10件):\n" + miss.slice(0,10).join("\n") : "");
+  } catch (err) { $("msg").textContent = "読み込みに失敗しました: " + err.message; }
+}
+$("file").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  importText(await f.text());
+  e.target.value = "";
+};
+$("impPaste").onclick = () => { importText($("paste").value); $("paste").value = ""; };
+$("exp").onclick = () => {
+  const blob = new Blob([JSON.stringify({ ids:[...visited] }, null, 1)], { type:"application/json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "visited-backup.json"; a.click();
+};
+
+// --- 起動 ---
+fetch("stores.json").then(r => r.json()).then(d => {
+  stores = d.filter(s => isFinite(s.lat) && isFinite(s.lng));
+  syncUI(); render();
+  if (stores.length) map.fitBounds(L.latLngBounds(stores.map(s => [s.lat, s.lng])), { padding:[30,30], maxZoom:8 });
+}).catch(() => $("count").textContent = "stores.json を読み込めません");
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>
