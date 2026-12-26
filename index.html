@@ -143,7 +143,7 @@ function toggle(id) {
   const on = !visited.has(id);
   on ? visited.add(id) : visited.delete(id);
   store("visited", [...visited]);
-  cloudSet([id], on);
+  cloudSet([id], on).catch(() => {});
   render();
 }
 function pass(s) {
@@ -198,7 +198,7 @@ function importText(text) {
       const s = byId.get(String(k)) || byName.get(norm(k));
       if (s) { visited.add(s.id); hit++; } else miss.push(k);
     });
-    store("visited", [...visited]); cloudSet([...visited], true); render();
+    store("visited", [...visited]); cloudSet([...visited], true).catch(() => {}); render();
     $("msg").textContent = `取り込み: ${hit}件一致 / ${miss.length}件不一致` + (miss.length ? "\n不一致(先頭10件):\n" + miss.slice(0,10).join("\n") : "");
   } catch (err) { $("msg").textContent = "読み込みに失敗しました: " + err.message; }
 }
@@ -241,9 +241,9 @@ $("refresh").onclick = async () => {
 // 保存先: users/{uid} = { visited: { 店舗id: true, ... } }。ログイン中だけ同期し、未ログインでも従来どおり端末内で動く。
 let userDoc = null;
 function cloudSet(ids, on) {
-  if (!userDoc || !ids.length) return;
+  if (!userDoc || !ids.length) return Promise.resolve();
   const v = {}; ids.forEach(i => v[i] = on ? true : firebase.firestore.FieldValue.delete());
-  userDoc.set({ visited: v }, { merge:true }).catch(e => $("cmsg").textContent = "クラウド保存に失敗: " + e.message);
+  return userDoc.set({ visited: v }, { merge:true }).catch(e => { $("cmsg").textContent = "クラウド保存に失敗: " + e.message; throw e; });
 }
 function initCloud() {
   if (!FIREBASE_CONFIG) { $("login").disabled = true; $("cmsg").textContent = "クラウド同期は未設定です(端末内のみに保存)。"; return; }
@@ -267,12 +267,14 @@ function initCloud() {
     $("login").textContent = "ログアウト";
     userDoc = db.collection("users").doc(user.uid);
     // このアカウントで初めてのとき、端末内の訪問済みをクラウドへ統合する(上書きではなく追加のみ)
+    // 保存に成功するまで「統合済み」にしない。失敗したら、端末内のデータは消さずに残す。
     if (load("cloudUid", null) !== user.uid) {
-      cloudSet([...visited], true);
-      store("cloudUid", user.uid);
+      try { await cloudSet([...visited], true); store("cloudUid", user.uid); }
+      catch (e) { return; }
     }
     unsub = userDoc.onSnapshot(snap => {
       const ids = Object.keys((snap.data() || {}).visited || {});
+      if (!ids.length && visited.size) { cloudSet([...visited], true).catch(() => {}); return; }  // 空のクラウドで端末内を上書きしない
       visited = new Set(ids);
       store("visited", ids); render();
       $("cmsg").textContent = `ログイン中: ${user.email}\nクラウドと同期済み(訪問済み ${ids.length}件)`;
