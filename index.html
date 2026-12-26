@@ -73,6 +73,10 @@
   </div>
   <div id="prefs"></div>
 
+  <h2>クラウド同期(Googleログイン)</h2>
+  <div class="row"><button class="btn sub" id="login">Googleでログイン</button></div>
+  <div id="cmsg" style="font-size:13px;color:var(--sub);white-space:pre-wrap"></div>
+
   <h2>店舗データ</h2>
   <div class="row"><button class="btn sub" id="refresh">店舗一覧を最新化</button></div>
   <div id="rmsg" style="font-size:13px;color:var(--sub);white-space:pre-wrap"></div>
@@ -91,7 +95,19 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script>
+// Firebaseコンソールの「ウェブアプリ」で表示される設定値を貼る。null のままならクラウド同期は無効。
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyCJPphg-EPEcoUZBRrTCTDF9As8j-0q70w",
+  authDomain: "starbucks-map-35e51.firebaseapp.com",
+  projectId: "starbucks-map-35e51",
+  storageBucket: "starbucks-map-35e51.firebasestorage.app",
+  messagingSenderId: "564152348484",
+  appId: "1:564152348484:web:f38cf696501c6fab1e3111"
+};
 const PREFS = ["北海道","青森県","岩手県","宮城県","秋田県","山形県","福島県","茨城県","栃木県","群馬県","埼玉県","千葉県","東京都","神奈川県",
  "新潟県","富山県","石川県","福井県","山梨県","長野県","岐阜県","静岡県","愛知県","三重県","滋賀県","京都府","大阪府","兵庫県","奈良県","和歌山県",
  "鳥取県","島根県","岡山県","広島県","山口県","徳島県","香川県","愛媛県","高知県","福岡県","佐賀県","長崎県","熊本県","大分県","宮崎県","鹿児島県","沖縄県"];
@@ -124,8 +140,10 @@ function popup(s) {
   return el;
 }
 function toggle(id) {
-  visited.has(id) ? visited.delete(id) : visited.add(id);
+  const on = !visited.has(id);
+  on ? visited.add(id) : visited.delete(id);
   store("visited", [...visited]);
+  cloudSet([id], on);
   render();
 }
 function pass(s) {
@@ -180,7 +198,7 @@ function importText(text) {
       const s = byId.get(String(k)) || byName.get(norm(k));
       if (s) { visited.add(s.id); hit++; } else miss.push(k);
     });
-    store("visited", [...visited]); render();
+    store("visited", [...visited]); cloudSet([...visited], true); render();
     $("msg").textContent = `取り込み: ${hit}件一致 / ${miss.length}件不一致` + (miss.length ? "\n不一致(先頭10件):\n" + miss.slice(0,10).join("\n") : "");
   } catch (err) { $("msg").textContent = "読み込みに失敗しました: " + err.message; }
 }
@@ -218,6 +236,50 @@ $("refresh").onclick = async () => {
   } catch (err) { $("rmsg").textContent = "最新化に失敗しました: " + err.message; }
   btn.disabled = false;
 };
+
+// --- クラウド同期(Firebase: Googleログイン + Firestore) ---
+// 保存先: users/{uid} = { visited: { 店舗id: true, ... } }。ログイン中だけ同期し、未ログインでも従来どおり端末内で動く。
+let userDoc = null;
+function cloudSet(ids, on) {
+  if (!userDoc || !ids.length) return;
+  const v = {}; ids.forEach(i => v[i] = on ? true : firebase.firestore.FieldValue.delete());
+  userDoc.set({ visited: v }, { merge:true }).catch(e => $("cmsg").textContent = "クラウド保存に失敗: " + e.message);
+}
+function initCloud() {
+  if (!FIREBASE_CONFIG) { $("login").disabled = true; $("cmsg").textContent = "クラウド同期は未設定です(端末内のみに保存)。"; return; }
+  firebase.initializeApp(FIREBASE_CONFIG);
+  const auth = firebase.auth(), db = firebase.firestore();
+  auth.getRedirectResult().catch(e => $("cmsg").textContent = "ログインに失敗: " + e.message);
+  $("login").onclick = async () => {
+    if (auth.currentUser) { await auth.signOut(); return; }
+    const prov = new firebase.auth.GoogleAuthProvider();
+    try { await auth.signInWithPopup(prov); }
+    catch (e) {
+      if (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment") auth.signInWithRedirect(prov);
+      else if (e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request") $("cmsg").textContent = "ログインに失敗: " + e.message;
+    }
+  };
+  let unsub = null;
+  auth.onAuthStateChanged(async user => {
+    if (unsub) { unsub(); unsub = null; }
+    userDoc = null;
+    if (!user) { $("login").textContent = "Googleでログイン"; $("cmsg").textContent = "未ログイン(端末内のみに保存)"; return; }
+    $("login").textContent = "ログアウト";
+    userDoc = db.collection("users").doc(user.uid);
+    // このアカウントで初めてのとき、端末内の訪問済みをクラウドへ統合する(上書きではなく追加のみ)
+    if (load("cloudUid", null) !== user.uid) {
+      cloudSet([...visited], true);
+      store("cloudUid", user.uid);
+    }
+    unsub = userDoc.onSnapshot(snap => {
+      const ids = Object.keys((snap.data() || {}).visited || {});
+      visited = new Set(ids);
+      store("visited", ids); render();
+      $("cmsg").textContent = `ログイン中: ${user.email}\nクラウドと同期済み(訪問済み ${ids.length}件)`;
+    }, e => $("cmsg").textContent = "同期に失敗: " + e.message);
+  });
+}
+initCloud();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 </script>
 </body>
