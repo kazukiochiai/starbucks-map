@@ -81,6 +81,19 @@
   <div class="row"><button class="btn sub" id="refresh">店舗一覧を最新化</button></div>
   <div id="rmsg" style="font-size:13px;color:var(--sub);white-space:pre-wrap"></div>
 
+  <h2>ストアパスポートから取り込む</h2>
+  <div style="font-size:13px;color:var(--sub)">ブックマークレットを一度登録すると、My Starbucksの訪問履歴をコピーして取り込めます。</div>
+  <div class="row" style="margin-top:8px">
+    <button class="btn sub" id="bmCopy">コードをコピー</button>
+    <a class="btn sub" id="bmLink" href="#" style="text-decoration:none">スタバ訪問履歴</a>
+  </div>
+  <div id="bmMsg" style="font-size:13px;color:var(--sub)"></div>
+  <details style="font-size:13px;color:var(--sub);margin-top:6px"><summary>登録と使い方</summary>
+    <p><b>PC:</b> 上の「スタバ訪問履歴」をブックマークバーへドラッグします。</p>
+    <p><b>iPhone:</b> 「コードをコピー」を押し、このページをブックマークに追加します。続けて、そのブックマークを編集し、名前を「スタバ訪問履歴」、URLをコピーしたコードに置き換えて保存します。</p>
+    <p><b>使うとき:</b> My Starbucksにログインしてストアパスポートを開き、PCではブックマークを押します。iPhoneではアドレス欄に「スタバ訪問履歴」と入力し、候補から選びます。「○件をコピーしました」と出たら、下の欄に貼り付けて取り込みます。</p>
+  </details>
+
   <h2>訪問済みデータ</h2>
   <div class="row">
     <button class="btn sub" id="imp">取り込み(JSON)</button>
@@ -282,6 +295,31 @@ function initCloud() {
   });
 }
 initCloud();
+
+// --- ストアパスポート取り込み用ブックマークレット ---
+const BM_SRC = function () {
+  try {
+    var a;
+    try { a = window.Stamp.store_all; } catch (e) {}
+    if (!a) {
+      var m = document.documentElement.innerHTML.match(/Stamp\.store_all\s*=\s*(\[[\s\S]*?\]);\s*\n/);
+      if (m) a = JSON.parse(m[1]);
+    }
+    if (!a || !a.length) { alert("訪問履歴が見つかりません。ログイン後のストアパスポートのページで実行してください。"); return; }
+    var t = JSON.stringify({ ids: a.map(function (r) { return String(r.store_id); }) });
+    var done = function () { alert(a.length + "件をコピーしました。スタバマップの「貼り付けた内容を取り込む」に貼ってください。"); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(t).then(done, function () { prompt("これをコピーしてください", t); });
+    } else { prompt("これをコピーしてください", t); }
+  } catch (e) { alert("失敗: " + e.message); }
+};
+const BM_CODE = "javascript:(" + BM_SRC.toString().replace(/\s*\n\s*/g, " ") + ")();";
+$("bmLink").href = BM_CODE;
+$("bmLink").onclick = e => { e.preventDefault(); $("bmMsg").textContent = "このボタンは押さずに、ブックマークバーへドラッグしてください(PC)。"; };
+$("bmCopy").onclick = async () => {
+  try { await navigator.clipboard.writeText(BM_CODE); $("bmMsg").textContent = "コードをコピーしました。下の「登録と使い方」の手順で登録してください。"; }
+  catch (e) { prompt("このコードをコピーしてください", BM_CODE); }
+};
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 </script>
 </body>
