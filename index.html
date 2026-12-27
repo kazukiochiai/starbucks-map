@@ -40,7 +40,9 @@
   #prefs label { font-size:14px; padding:6px 0; }
   .row { display:flex; gap:8px; margin-bottom:8px; flex-wrap:wrap; }
   .dot { display:inline-block; width:12px; height:12px; border-radius:50%; border:2px solid #fff; box-shadow:0 0 3px rgba(0,0,0,.6); }
-  .dot.v { background:#00a862; } .dot.n { background:#e5484d; }
+  /* 色弱の方でも見分けやすいよう、青×オレンジ + チェックの有無(形)で区別する */
+  .dot.v { background:#1a6fdc; } .dot.n { background:#ff9f0a; }
+  .dot.v::after { content:"✓"; display:block; color:#fff; font:700 10px/12px sans-serif; text-align:center; }
   .pop b { display:block; margin-bottom:4px; } .pop small { color:#666; display:block; margin-bottom:8px; }
   .pop button { width:100%; }
   #msg { font-size:13px; color:var(--sub); margin-top:8px; white-space:pre-wrap; }
@@ -103,7 +105,7 @@
   <div class="row" style="margin-top:8px"><button class="btn sub" id="impPaste">貼り付けた内容を取り込む</button></div>
   <input type="file" id="file" accept=".json,application/json,text/plain" hidden>
   <div id="msg"></div>
-  <p style="font-size:12px;color:var(--sub)">● 緑=訪問済み ● 赤=未訪問。訪問状況は、この端末のブラウザ内にのみ保存されます。</p>
+  <p style="font-size:12px;color:var(--sub)"><span class="dot v"></span> 青(✓)=訪問済み <span class="dot n"></span> オレンジ=未訪問。訪問状況は、この端末のブラウザ内にのみ保存されます。</p>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
